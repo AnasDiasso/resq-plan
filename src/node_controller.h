@@ -3,6 +3,7 @@
 #include "led_guidance.h"
 #include "radio.h"
 #include "topology.h"
+#include "mmwave_presence.h"
 
 enum class NodeMode {
     STARTUP,
@@ -24,6 +25,10 @@ public:
     void onButtonPressed();                      // larma eller stäng av eget larm (public för test)
     LedSignal signal() const { return ledGuidance.current(); }
     uint32_t alarms() const { return alarmMask; }
+
+    bool hasRecentMotion() const {
+        return recentMotion;
+    }
 
 private:
     NodeMode currentMode = NodeMode::STARTUP;
@@ -56,6 +61,10 @@ private:
     bool     capHasDigit = false;
     uint32_t capLastMs = 0;
 
+    
+    // Närvarodetektering
+    bool recentMotion = false;
+
     void setAlarm(int idx, bool on, uint32_t now);
     void applyRoute();
     void show(LedSignal sig);
@@ -66,4 +75,6 @@ private:
     void finishCapture();
     void printStatus();
     void handleChar(char c);
+
+
 };

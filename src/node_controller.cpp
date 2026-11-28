@@ -3,6 +3,7 @@
 #include "led_guidance.h"
 #include "route.h"
 #include "topology.h"
+//Sally här 
 
 // Knapp: GPIO4 -> knapp -> GND (intern pull-up, trycket ger LOW) 
 static const uint8_t PIN_BUTTON = 4;
@@ -41,6 +42,7 @@ static const char *signalName(LedSignal s) {
 
 void NodeController::begin(uint8_t nodeId) {
     ledGuidance.begin();
+    mmwave_setup();
     pinMode(PIN_BUTTON, INPUT_PULLUP);
     Serial.println();
     Serial.println("Evakueringsnod startad!");
@@ -60,6 +62,7 @@ void NodeController::begin(uint8_t nodeId) {
     setMode(NodeMode::NORMAL);
 
     Serial.println();
+    Serial.println("=== TESTKOMMANDON, SALLY HÄR ===");
     Serial.println("=== TESTMENY ===");
     Serial.println("0 - STARTUP");
     Serial.println("1 - NORMAL");
@@ -378,6 +381,13 @@ void NodeController::handleChar(char c) {
 
 void NodeController::update() {
     uint32_t now = millis();
+
+    //Närvarodetektering
+    // Uppdatera mmWave-sensorn
+    mmwave_update();
+
+    // Hämta aktuell rörelsestatus
+    recentMotion = mmwave_present();
 
     // Knappen (debounce)
     bool raw = digitalRead(PIN_BUTTON);
