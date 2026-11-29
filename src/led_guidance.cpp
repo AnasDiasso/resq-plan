@@ -3,9 +3,9 @@
 
 // ---- Pinnar (ändra här om du kopplar om) ------------------------------
 // Varje lampa: GPIO -> 220-330 ohm -> LED (långa benet) -> LED (korta benet) -> GND
-static const uint8_t PIN_X     = 2;    // röd  = X-lampan
-static const uint8_t PIN_LEFT  = 23;   // grön = vänsterpil
-static const uint8_t PIN_RIGHT = 22;   // gul  = högerpil
+static const uint8_t PIN_X     = 2;    // röd  = larm
+static const uint8_t PIN_LEFT  = 23;   // grön = ta den här vägen (upp/höger)
+static const uint8_t PIN_RIGHT = 22;   // gul  = ta inte den här vägen (ner/vänster), eller noden saknas
 // -----------------------------------------------------------------------
 
 static void allOff() {
@@ -40,6 +40,16 @@ void LedGuidance::setSignal(LedSignal signal) {
         case LedSignal::RIGHT:
             digitalWrite(PIN_RIGHT, HIGH);
             Serial.println("Hogerpil tand");
+            break;
+
+        case LedSignal::GREEN:
+            digitalWrite(PIN_LEFT, HIGH);
+            Serial.println("Gron lampa tand");
+            break;
+
+        case LedSignal::YELLOW:
+            digitalWrite(PIN_RIGHT, HIGH);
+            Serial.println("Gul lampa tand");
             break;
 
         case LedSignal::OFF:

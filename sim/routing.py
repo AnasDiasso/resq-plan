@@ -28,15 +28,18 @@ class Topology:
         return c
 
 
-def compute(topo, alarms):
+def compute(topo, alarms, blocked=()):
     """Returnerar {nod-id: dict(mode, next, dm)}.
-    mode: 'X' (larmar eller ligger i en zon som larmar), 'LEFT', 'RIGHT', 'NONE' (ingen väg ut), 'OFF' (inga larm).
-    next: nästa nod-id, 'UT' (ut här) eller None."""
+    mode: 'X' (stängd: larmar, ligger i en zon som larmar, eller är spärrad), 'LEFT', 'RIGHT',
+          'NONE' (ingen väg ut), 'OFF' (inga larm).
+    next: nästa nod-id, 'UT' (ut här) eller None.
+    blocked: noder som inte går att passera (t.ex. borttagna i simulatorn). De larmar inte och stänger
+             ingen zon, men vägen ut går inte genom dem. Utan larm räknas inga vägar alls."""
     alarms = set(alarms)
     if not alarms:
         return {i: {"mode": "OFF", "next": None, "dm": 0} for i in topo.order}
 
-    closed = topo.closed(alarms)
+    closed = topo.closed(alarms) | set(blocked)
     dist = {i: (topo.exit_dm[i] if (i not in closed and topo.exit_dm[i] > 0) else INF) for i in topo.order}
     done = set()
     while True:                                     # Dijkstra baklänges från utsidan

@@ -56,7 +56,7 @@ def wait(pred, what, t=8):
 
 s = wait(lambda s: s["boards"] and s["boards"][0]["node_id"] == 3, "kortet presenterar sig över serieporten")
 api("POST", "/api/click", {"id": 9})
-wait(lambda s: s["alarms"] == [9] and s["boards"][0]["signal"] == "RIGHT", "larm 9 ska nå kortet och ge gul pil")
+wait(lambda s: s["alarms"] == [9] and s["boards"][0]["signal"] == "GREEN", "larm 9 ska nå kortet och ge grön lampa")
 api("POST", "/api/click", {"id": 3})
 wait(lambda s: s["alarms"] == [3, 9] and s["boards"][0]["signal"] == "X", "knapptryck på kortet ska ge X")
 api("POST", "/api/click", {"id": 3})

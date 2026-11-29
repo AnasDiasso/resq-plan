@@ -43,6 +43,7 @@ private:
     // Eget larm
     enum class Own { NONE, ALARMING, CANCELING };
     Own      own = Own::NONE;
+    bool     unavailable = false;   // noden saknas (borttagen i simulatorn): visa gult, knappen gör inget
     uint32_t lastAnnounce = 0;
     uint32_t lastToggle = 0;
     int      cancelToggles = 0;

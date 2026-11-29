@@ -7,6 +7,7 @@
 #include "Arduino.h"
 #include "node_controller.h"
 #include "route.h"
+#include "lamp_rule.h"
 #include "topology.h"
 
 static int fails = 0;
@@ -89,13 +90,14 @@ static uint32_t maskOf(std::initializer_list<int> ids) {
     return m;
 }
 static const char *name(LedSignal s) {
-    return s == LedSignal::OFF ? "OFF" : s == LedSignal::CROSS ? "X" : s == LedSignal::LEFT ? "LEFT" : "RIGHT";
+    return s == LedSignal::OFF ? "OFF" : s == LedSignal::CROSS ? "X" : s == LedSignal::GREEN ? "GREEN"
+         : s == LedSignal::YELLOW ? "YELLOW" : s == LedSignal::LEFT ? "LEFT" : "RIGHT";
 }
 
 // Alla noder ska visa precis det motorn räknar fram för den givna larmmängden
 static void expectAll(World &w, uint32_t mask, const char *what) {
     for (int k = 0; k < TOPO_N; k++) {
-        LedSignal want = mask ? computeRoute((uint8_t)k, mask).signal : LedSignal::OFF;
+        LedSignal want = mask ? lampFor((uint8_t)k, computeRoute((uint8_t)k, mask)) : LedSignal::OFF;
         LedSignal got = w.nodes[k]->signal();
         CHECK(got == want, "%s: nod %d visar %s, väntade %s", what, TOPO_ID[k], name(got), name(want));
         CHECK(w.nodes[k]->alarms() == mask, "%s: nod %d har larmmängd %08x, väntade %08x", what, TOPO_ID[k], w.nodes[k]->alarms(), mask);
@@ -116,7 +118,7 @@ int main() {
         CHECK(w.nodes[w.idxOf(2)]->signal() == LedSignal::CROSS, "nod 2 ska visa X");
         CHECK(w.nodes[w.idxOf(1)]->signal() == LedSignal::CROSS, "nod 1 ska visa X (samma trapphus som nod 2)");
         CHECK(w.nodes[w.idxOf(3)]->signal() == LedSignal::CROSS, "nod 3 ska visa X (samma trapphus som nod 2)");
-        CHECK(w.nodes[w.idxOf(4)]->signal() == LedSignal::LEFT, "nod 4 (utgång) ska visa ut (grön)");
+        CHECK(w.nodes[w.idxOf(4)]->signal() == LedSignal::GREEN, "nod 4 (utgång) ska visa grön lampa");
 
         w.press(9);                       // ett andra larm
         w.run(200);
@@ -208,7 +210,7 @@ int main() {
         auto type = [&](const char *s, uint32_t adv = 60) { g_serialIn = s; g_ms += adv; n.update(); };
         auto pins = [&](int x, int l, int r) { return g_pin[2] == x && g_pin[23] == l && g_pin[22] == r; };
         CHECK(pins(0, 0, 0), "start: lamporna ska vara släckta");
-        type("n10\n"); type("a9\n");            CHECK(pins(0, 0, 1), "n10, a9 -> mot nod 7 (gul)");
+        type("n10\n"); type("a9\n");            CHECK(pins(0, 0, 1), "n10, a9 -> gul (hall, vänster mot nod 7)");
         type("c");                              CHECK(pins(0, 0, 0), "c rensar");
         type("n3\n"); type("a2\n");             CHECK(pins(1, 0, 0), "n3, a2 -> X (samma trapphus)");
         type("c"); type("n7\n"); type("a2\n");  CHECK(pins(0, 1, 0), "n7, a2 -> mot nod 10 (grön)");
@@ -216,6 +218,10 @@ int main() {
         type("c"); type("n7\n"); type("a2\n"); type("a10\n"); CHECK(pins(0, 0, 0), "n7, larm 2 och 10 -> ingen väg");
         type("c"); type("n10"); g_ms += 900; type("", 0); type("a9"); g_ms += 900; type("", 0);
         CHECK(pins(0, 0, 1), "tal utan Enter räknas efter tidsgräns (n10, a9 -> gul)");
+        type("u"); CHECK(pins(0, 0, 1), "u: noden saknas -> gul");
+        type("b"); CHECK(pins(0, 0, 1), "u: knappen gör inget när noden saknas");
+        type("v"); CHECK(pins(0, 0, 1), "v: noden tillbaka -> gul igen (hall, vänster mot nod 7)");
+        type("c"); CHECK(pins(0, 0, 0), "c rensar efter u/v");
         type("c"); type("a99\n");               CHECK(pins(0, 0, 0), "okänt id ignoreras");
         type("x"); CHECK(pins(1, 0, 0), "x");  type("l"); CHECK(pins(0, 1, 0), "l");
         type("r"); CHECK(pins(0, 0, 1), "r");  type("o"); CHECK(pins(0, 0, 0), "o");

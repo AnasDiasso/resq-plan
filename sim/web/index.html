@@ -72,7 +72,7 @@
       <h2>Lösa noder</h2>
       <div class="chips" id="tray"></div>
       <p style="margin:10px 0 0"><button id="restoreAll">Sätt tillbaka alla</button></p>
-      <p class="none" style="margin:10px 0 0">Dra en nod från kartan för att ta bort den: den lämnar en grop. Dubbelklicka på den (i listan eller på gropen på kartan) så hamnar den på sin plats igen, eller dra den från listan till gropen. Riktiga kort kan inte dras bort.</p>
+      <p class="none" style="margin:10px 0 0">Dra en nod från kartan för att ta bort den: den lämnar en grop. Dubbelklicka på den (i listan eller på gropen på kartan) så hamnar den på sin plats igen, eller dra den från listan till gropen. En nod med riktigt kort kan också dras bort: kortet visar då gult.</p>
     </div>
     <div class="card">
       <h2>Riktiga kort</h2>
@@ -80,11 +80,15 @@
     </div>
     <div class="card legend">
       <h2>Teckenförklaring</h2>
-      <div><span class="sw" style="background:var(--red)"></span> rött kryss: noden larmar (eller ligger i samma trapphus som ett larm)</div>
-      <div><span class="sw" style="background:var(--green)"></span> grön triangel: vägen ut går åt LEFT-pilen</div>
-      <div><span class="sw" style="background:var(--yellow)"></span> gul triangel: vägen ut går åt RIGHT-pilen</div>
-      <div><span class="sw" style="background:var(--blue)"></span> bara blå prick: inga larm, lamporna är släckta</div>
-      <div><span class="sw" style="background:#8b8f97"></span> grop: noden är bortdragen, platsen är ledig</div>
+      <div><span class="sw" style="background:var(--red)"></span> röda ringar: noden larmar (eller ligger i samma trapphus som ett larm)</div>
+      <div><span class="sw" style="background:var(--green)"></span> trapphus: pil uppåt = ner för trappan, pil nedåt = upp</div>
+      <div><span class="sw" style="background:var(--green)"></span> hall: pil åt vänster eller höger längs snabbaste vägen</div>
+      <div><span class="sw" style="background:var(--green)"></span> dörr: grön pil uppåt = ut till hallen, nedåt = in i rummet och ut genom en annan dörr (hallen är stängd)</div>
+      <div><span class="sw" style="background:#f5c400"></span> gul lampa: ta inte den här vägen (dörr: ingen säker väg alls)</div>
+      <div><span class="sw" style="background:var(--green)"></span> 15/17 och 16/18: grön pil = gå genom dörren till grannen, aldrig grönt åt båda hållen</div>
+      <div><span class="sw" style="background:var(--blue)"></span> bara blå prick: inga larm, eller ingen säker väg (släckt)</div>
+      <div><span class="sw" style="background:#8a8e96"></span> korten: röd = larm, grön = ta vägen, gul = ta inte vägen. Trapphus: upp = grön, ner = gul. Hall: höger = grön, vänster = gul. Borttagen nod med kort = gul</div>
+      <div><span class="sw" style="background:#8b8f97"></span> grop: noden är bortdragen. Vägen ut går inte genom platsen (som vid fara), men den larmar inte</div>
       <div><span class="sw" style="background:var(--blue)"></span> blå ring: nod med riktigt kort</div>
       <div><span class="sw" style="background:var(--warn)"></span> röd ring: kortet visar något annat än simuleringen</div>
     </div>
@@ -114,25 +118,40 @@ function tri(poly, fill, edge) {
   ctx.beginPath(); poly.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
   ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
 }
-function drawLamps(n, flat) {                       // returnerar true om noden ritades med bildens lampor
-  const L = lamps && lamps.nodes && lamps.nodes[n.id];
-  if (!L) return false;
-  const lit = { LEFT: L.lamp_map.LEFT, RIGHT: L.lamp_map.RIGHT };
-  L.triangles.forEach((t, i) => {             // bara den tända pilen ritas; släckta pilar syns inte
-    if (n.mode === 'LEFT' && lit.LEFT === i) tri(t.poly, C.green, '#222');
-    if (n.mode === 'RIGHT' && lit.RIGHT === i) tri(t.poly, C.yellow, '#222');
-  });
-  if (L.cross && n.mode === 'X') {            // krysset ritas bara när noden larmar
-    const c = L.cross;
-    const pulse = !REDUCED ? 0.5 + 0.5 * Math.sin(performance.now() / 180) : 1;
-    const r = c.size / 2 + 4 + 6 * pulse - 3;
-    ctx.save(); ctx.shadowColor = 'rgba(215,0,0,0.9)'; ctx.shadowBlur = 8 + 22 * pulse;
-    ctx.strokeStyle = `rgba(215,0,0,${0.55 + 0.45 * pulse})`; ctx.lineWidth = 8 + 4 * pulse; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(c.x - r, c.y - r); ctx.lineTo(c.x + r, c.y + r);
-    ctx.moveTo(c.x - r, c.y + r); ctx.lineTo(c.x + r, c.y - r); ctx.stroke();
-    ctx.restore();
+// Lamporna ritas efter nodtyp (n.view från sim/lampview.py), inte efter kortets LEFT/RIGHT.
+const LAMP_SIZE = 17, PAIR_LAMP_SIZE = 12, PAIR_OFFSET = 34, LAMP_SIDE = 30;
+const DIRV = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+function lampAt(n) {                                 // parnoderna under noden, övriga till vänster om noden
+  return n.pair ? [n.x, n.y + PAIR_OFFSET] : [n.x - LAMP_SIDE, n.y];
+}
+function arrowLamp(cx, cy, dir, s) {                 // triangelpil som pekar åt dir
+  const [ux, uy] = DIRV[dir], px = -uy, py = ux, back = 0.7, half = 0.85;
+  tri([[cx + ux * s, cy + uy * s], [cx - ux * s * back + px * s * half, cy - uy * s * back + py * s * half],
+       [cx - ux * s * back - px * s * half, cy - uy * s * back - py * s * half]], C.green, '#1d3b25');
+}
+function yellowLamp(cx, cy, s) {                     // lysande gul cirkel: ta inte den här vägen
+  ctx.save(); ctx.shadowColor = 'rgba(240,190,0,0.95)'; ctx.shadowBlur = 16;
+  ctx.fillStyle = '#f5c400'; ctx.strokeStyle = '#7a5c00'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, s * 0.62, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+}
+function paintLamp(n, cx, cy, k) {                   // lampan ritas alltid upprätt på skärmen
+  const s = (n.pair ? PAIR_LAMP_SIZE : LAMP_SIZE) * k;
+  if (n.view.lamp === 'green') arrowLamp(cx, cy, n.view.dir, s); else yellowLamp(cx, cy, s);
+}
+function drawLamp3d(n) {                             // 3D: platsen räknas i planet, pilen ritas rak (som prickarna)
+  if (!n.view || n.mode === 'X') return;
+  const [x, y] = lampAt(n), M = L3.f[n.floor].M;
+  paintLamp(n, M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5], 1);
+}
+function drawLamps(n, flat) {
+  if (n.mode === 'X') {
+    // larmet visas bara med de röda ringarna (wave), ingen lampa och inget kryss
+  } else if (n.view) {
+    const [cx, cy] = lampAt(n);
+    paintLamp(n, cx, cy, 1);
+  } else if (n.mode === 'NONE' && !flat) {             // släckt: ingen säker väg (frågetecknet är bara simulatorns markering)
+    ctx.fillStyle = C.red; ctx.font = 'bold 34px system-ui'; ctx.fillText('?', n.x - 10, n.y - 18);
   }
-  if (n.mode === 'NONE' && !flat) { ctx.fillStyle = C.red; ctx.font = 'bold 34px system-ui'; ctx.fillText('?', n.x - 10, n.y - 18); }
   return true;
 }
 
@@ -156,7 +175,13 @@ function pit(n, flat) {                             // grop: platsen är ledig (
   if (!flat) { ctx.fillStyle = '#555a63'; ctx.font = 'bold 20px system-ui'; ctx.fillText(n.id + ' saknas', n.x + 20, n.y - 14); }
 }
 
-function wave(n, t) {                         // larmet sprider sig som ringar
+function wave(n, t) {                         // larmet sprider sig som ringar (fasta ringar utan animation)
+  if (REDUCED) {
+    for (const [r, a] of [[30, 0.8], [70, 0.5], [120, 0.3]]) {
+      ctx.strokeStyle = `rgba(215,0,0,${a})`; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 7); ctx.stroke();
+    }
+    return;
+  }
   for (let k = 0; k < 3; k++) {
     const ph = ((t / 2400) + k / 3) % 1, r = 20 + ph * 380;
     ctx.strokeStyle = `rgba(215,0,0,${0.55 * (1 - ph)})`; ctx.lineWidth = 8 * (1 - ph) + 2;
@@ -296,14 +321,15 @@ function draw3d(t) {
     const F = L3.f[n.floor], b = F.b;
     ctx.save(); ctx.setTransform(...F.M);
     ctx.beginPath(); ctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.clip();
-    if (!REDUCED && n.mode === 'X' && !n.removed) wave(n, t);
-    if (n.removed) pit(n, true); else drawLamps(n, true);
+    if (n.mode === 'X' && !n.removed) wave(n, t);
+    if (n.removed) pit(n, true);
     ctx.restore();
   }
   for (const n of state.nodes) {
     const p = pt(n);
     if (n.removed) { ctx.fillStyle = '#555a63'; ctx.font = 'bold 20px system-ui'; ctx.fillText(n.id + ' saknas', p[0] + 18, p[1] - 12); continue; }
-    if (n.mode === 'NONE') { ctx.fillStyle = C.red; ctx.font = 'bold 30px system-ui'; ctx.fillText('?', p[0] - 8, p[1] - 14); }
+    drawLamp3d(n);
+    if (n.mode === 'NONE' && !n.view) { ctx.fillStyle = C.red; ctx.font = 'bold 30px system-ui'; ctx.fillText('?', p[0] - 8, p[1] - 14); }
     if (n.real) { ctx.strokeStyle = n.match === false ? C.warn : (n.match === true ? C.green : C.blue); ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(p[0], p[1], 19, 0, 7); ctx.stroke(); }
     ctx.fillStyle = C.blue; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(p[0], p[1], 10, 0, 7); ctx.fill(); ctx.stroke();
@@ -338,16 +364,12 @@ function draw(t = performance.now()) {
     ctx.stroke();
     if (!REDUCED) runner(pathPoints(hover, byId), t);
   }
-  if (!REDUCED) for (const n of state.nodes) if (n.mode === 'X' && !n.removed) wave(n, t);
+  for (const n of state.nodes) if (n.mode === 'X' && !n.removed) wave(n, t);
 
   for (const n of state.nodes) {
     if (n.removed) { pit(n); continue; }
     if (drawLamps(n)) {
       // lamporna ritade av bilden; ingen pil behövs
-    } else if (n.mode === 'X') {
-      ctx.strokeStyle = C.red; ctx.lineWidth = 10; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(n.x - 26, n.y - 26); ctx.lineTo(n.x + 26, n.y + 26);
-      ctx.moveTo(n.x - 26, n.y + 26); ctx.lineTo(n.x + 26, n.y - 26); ctx.stroke();
     } else if (n.mode === 'LEFT' || n.mode === 'RIGHT') {
       const col = n.mode === 'LEFT' ? C.green : C.yellow;
       if (n.next === 'UT') {
@@ -431,12 +453,14 @@ function showTip(ev, n) {
   if (!n || (drag && drag.moved)) { tip.style.display = 'none'; return; }
   let route = '';
   if (n.removed) route = '<b>saknas</b>, platsen är ledig';
-  else if (n.mode === 'X') route = '<b>larmar</b> (visar X för alla andra)<br>' + (n.path.length
+  else if (n.mode === 'X') route = '<b>larmar</b> (stängd för alla andra)<br>' + (n.path.length
       ? `väg ut härifrån: ${n.path.join(' → ')}<br>ca ${n.meters.toFixed(1)} m`
       : 'ingen väg ut härifrån utan att gå genom larmet');
   else if (n.mode === 'OFF') route = 'inga larm';
   else if (n.mode === 'NONE') route = '<b>ingen väg ut</b>';
-  else route = `lampa ${n.mode === 'LEFT' ? 'grön (LEFT)' : 'gul (RIGHT)'}<br>väg: ${n.path.join(' → ')}<br>ca ${n.meters.toFixed(1)} m`;
+  else route = `väg: ${n.path.join(' → ')}<br>ca ${n.meters.toFixed(1)} m`;
+  if (n.view) route = (n.view.lamp === 'green' ? `lampa: grön pil ${{ up: '↑', down: '↓', left: '←', right: '→' }[n.view.dir]}` : 'lampa: gul') + '<br>' + route;
+  else if (!n.removed && n.mode !== 'X' && n.mode !== 'OFF') route = 'lampa: släckt<br>' + route;
   tip.innerHTML = `<b>Nod ${n.id}</b> ${n.name}<br>plan ${n.floor}<br>${route}${n.real ? '<br>riktigt kort' : ''}`;
   const w = document.getElementById('wrap').getBoundingClientRect();
   tip.style.left = Math.min(ev.clientX - w.left + 14, w.width - 290) + 'px';

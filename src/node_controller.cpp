@@ -2,6 +2,7 @@
 #include "node_controller.h"
 #include "led_guidance.h"
 #include "route.h"
+#include "lamp_rule.h"
 #include "topology.h"
 
 // Knapp: GPIO4 -> knapp -> GND (intern pull-up, trycket ger LOW) 
@@ -35,6 +36,8 @@ static const char *signalName(LedSignal s) {
         case LedSignal::CROSS: return "X";
         case LedSignal::LEFT:  return "LEFT";
         case LedSignal::RIGHT: return "RIGHT";
+        case LedSignal::GREEN: return "GREEN";
+        case LedSignal::YELLOW: return "YELLOW";
         default:               return "OFF";
     }
 }
@@ -103,6 +106,10 @@ void NodeController::show(LedSignal sig) {
 void NodeController::applyRoute() {
     if (selfIdx < 0) return;
     if (own == Own::CANCELING) return;           // X blinkar, rör inte lamporna
+    if (unavailable) {                           // noden saknas: gult ljus, oavsett larm
+        show(LedSignal::YELLOW);
+        return;
+    }
     if (alarmMask == 0) {
         show(LedSignal::OFF);
         return;
@@ -111,7 +118,7 @@ void NodeController::applyRoute() {
     if (r.isBlocked) {
         show(LedSignal::CROSS);
     } else if (r.hasRoute) {
-        show(r.signal);
+        show(lampFor((uint8_t)selfIdx, r));          // grön, eller röd för parnoder som inte går genom dörren
         Serial.print("Vag ut: ");
         if (r.nextIdx < 0) {
             Serial.print("ut har");
@@ -125,7 +132,7 @@ void NodeController::applyRoute() {
         Serial.print((unsigned long)(r.totalDm % 10));
         Serial.println(" m");
     } else {
-        show(LedSignal::OFF);
+        show(lampFor((uint8_t)selfIdx, r));          // röd för dörrar och parnoder, annars släckt
         Serial.println("INGEN VAG UT hittad (alla vagar blockerade)");
     }
 }
@@ -168,6 +175,10 @@ void NodeController::printStatus() {
 
 void NodeController::onButtonPressed() {
     uint32_t now = millis();
+    if (unavailable) {
+        Serial.println("Noden saknas (borttagen): knappen gor inget");
+        return;
+    }
     if (selfIdx < 0) {
         ledGuidance.setSignal(LedSignal::CROSS);
         return;
@@ -365,6 +376,16 @@ void NodeController::handleChar(char c) {
             break;
         case 'b':
             onButtonPressed();
+            break;
+        case 'u':                       // noden saknas (borttagen i simulatorn): gult ljus
+            unavailable = true;
+            Serial.println("Noden saknas: gult ljus");
+            applyRoute();
+            break;
+        case 'v':                       // noden är tillbaka
+            unavailable = false;
+            Serial.println("Noden ar tillbaka");
+            applyRoute();
             break;
         case 'h':
             printHello();
