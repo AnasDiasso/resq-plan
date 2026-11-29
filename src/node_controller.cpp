@@ -41,6 +41,7 @@ static const char *signalName(LedSignal s) {
 
 void NodeController::begin(uint8_t nodeId) {
     ledGuidance.begin();
+    mmwave_setup();
     pinMode(PIN_BUTTON, INPUT_PULLUP);
     Serial.println();
     Serial.println("Evakueringsnod startad!");
@@ -378,6 +379,10 @@ void NodeController::handleChar(char c) {
 
 void NodeController::update() {
     uint32_t now = millis();
+
+    // Närvarodetektering: läs mmWave-sensorn och spara om någon rört sig nyligen
+    mmwave_update();
+    recentMotion = mmwave_present();
 
     // Knappen (debounce)
     bool raw = digitalRead(PIN_BUTTON);
