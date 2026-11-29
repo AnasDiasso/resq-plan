@@ -257,12 +257,18 @@ The pins are defined in [src/led_guidance.cpp](src/led_guidance.cpp) and [src/no
 
 ### Indicator States
 
-| Indicator    | Meaning                                  |
-| ------------ | ---------------------------------------- |
-| Red X        | This node, or another node in the same stairwell, has an alarm |
-| Green LEFT   | Evacuation direction is left             |
-| Yellow RIGHT | Evacuation direction is right            |
-| All LEDs off | No available route or no active indication |
+The boards follow the simulator (`src/lamp_rule.cpp`, `sim/lampview.py`) with three LEDs: **red = alarm**, **green = take this way**, **yellow = do not take this way**.
+
+| Node type | Red (GPIO2) | Green (GPIO23) | Yellow (GPIO22) | Off |
+| --------- | ----------- | -------------- | --------------- | --- |
+| Stairwell (1–6) | Alarm | Simulator arrow up (down the stairs, or out) | Simulator arrow down (up one floor) | No safe route |
+| Hall (7, 10, 12) | Alarm | Simulator arrow right | Simulator arrow left | No safe route |
+| Door (8, 9, 11, 13) | Alarm | There is a route out | No route at all | – |
+| Pairs 15/17, 16/18 | Alarm | The route goes through the door to the partner | Otherwise | – |
+| Room 14 | Alarm | There is a route out | – | No safe route |
+| Node removed in the simulator | – | – | Always | – |
+
+When a node with a connected board is dragged off the map, the simulator sends `u` to the board, which then shows yellow and ignores its button; putting the node back sends `v`.
 
 ## Sensors
 
@@ -408,20 +414,27 @@ Every node in `topology.json` has a `kind`: `stair` (1–6), `hall`, `door` or `
    3 ↔ 7 ↔ 10 ↔ 12 ↔ 6
    ```
 
-2. **Doors (8, 9, 11, 13).** A door is never a way through. Doors only have edges *towards* the hall (or, for door 13, straight to the stairwell at 6), never from the hall and never to another door. A route that starts in the hall or a stairwell therefore never enters a door or a room.
+2. **Doors (8, 9, 11, 13).** A door is never a way through. Doors have edges *towards* the hall (and door 13 straight to the stairwell at 6), never from the hall and never to another door. A route that starts in the hall or a stairwell therefore never enters a door or a room. Someone standing at a door can also go back into the room behind it (8 → 14, 9 → 15, 11 → 17, 13 → 18) and out through another door when the hall next to the door is closed; this is only used by a route that starts at that door. A door is only without a route when the whole floor is cut off from both stairwells (the right stairwell and node 7 closed).
 
    ```text
-   8 → 7, 10      9 → 7, 10      11 → 10, 12      13 → 6, 12
+   8 → 7, 10 (14)    9 → 7, 10 (15)    11 → 10, 12 (17)    13 → 6, 12 (18)
    ```
 
 3. **Rooms (14–18).** A room only leads out through its door. The two southern rooms each have a door with a node on either side: 15 ↔ 17 (door at x ≈ 704) and 16 ↔ 18 (door at x ≈ 914).
 
    ```text
-   14 → 8         14 ↔ 15        15 ↔ 17 → 11        16 ↔ 18 → 12        16 → 11
+   14 → 8         14 ↔ 15        15 → 9              15 ↔ 17             17 → 11, 16         16 → 11, 17         16 ↔ 18 → 13
    ```
 
    Room 14 can also go through room 15, so that it still has a way out when doors 8 and 9 both have an alarm.
-   Node 16 is in the same room as door 11, so it can go straight to 11 when 18 has an alarm.
+   Nodes 17 and 16 are in the same room, which opens to the hall at door 11. 16 can go straight to 11 when 18 has an alarm, 17 can go to 16 (and on through 18 and 13) when 14 and door 11 have an alarm, and when doors 11 and 13 both have an alarm, 18 goes 18 → 16 → 17 → 15 → 9 towards exit 1.
+
+   Node 15 is in the same room as door 9 (node 14 stands in the doorway to the room with door 8), so 15 can go straight to 9.
+
+   Together, rooms 15–18 have four ways out: door 9 (from 15), node 14 and door 8, door 11 (from 16 and 17) and door 13 (from 18). Every room node can reach every other, so they are only without a route when all four ways out are blocked (for example alarms at 9, 14, 11 and 13). Otherwise they take the fastest one that is still open. `sim/test_sim.py` checks this for all combinations of up to five alarms.
+
+   Nodes 15, 16 and 17 have three neighbours but only two arrows, so two neighbours in the same direction share an arrow: on 15 the left arrow points to both 14 and 9, on 16 the left arrow points to both 11 and 17, and on 17 the right arrow points to both 16 and 11. `gen_topology.py` prints a warning for these three nodes; it is intentional. Because the room-to-room doors are not penalised, 17 normally goes out through room 15 and door 9 (69.4 m) rather than its own door 11 (72.5 m).
+   Node 18 is in the room east of the door at x ≈ 914, which opens to the hall at door 13, so it goes out through 13 (not through the wall to 12).
 
 Examples:
 
@@ -651,13 +664,24 @@ Options:
 
 The 2D view displays the building layout and the current state of every node.
 
+The simulator shows the lamps by node type (`sim/lampview.py`). The boards light green, yellow or red with the same rule in `src/lamp_rule.cpp` (see Indicator States); the direction of the arrow is only drawn in the simulator.
+
+| Node type | Shows |
+| --------- | ----- |
+| Stairwell (1–6) | One green arrow, up or down. Up = down the stairs (or out), down = up one floor. |
+| Hall (7, 10, 12) | One green arrow, left or right along the fastest route. |
+| Door (8, 9, 11, 13) | Green arrow up = out to the hall. Green arrow down = back into the room and out through another door (the hall is closed). Yellow lamp when there is no safe way at all. |
+| Pairs 15/17 and 16/18 | Green arrow towards the partner only if the route goes through that door, otherwise yellow. Never green both ways. |
+| Room 14 | Green arrow in the direction closest to the next node. |
+
+An alarm is shown only by red rings spreading from the node (static rings if the browser asks for reduced motion); there is no cross in the simulator. Nodes without a safe route are unlit.
+
 - Active directional indicators.
-- Red alarm crosses.
+- Red rings around alarming nodes.
 - Grey inactive indicators.
 - Animated alarm propagation.
-- Pulsating alarm indicators.
 - Animated route highlighting when hovering over a path.
-- Hovering over a node with a red X shows the best way out for someone standing at the alarm. The node itself keeps showing the red X to everyone else, and the route never passes through another closed node. This is only shown in the simulator; the boards are unchanged.
+- Hovering over an alarming node shows the best way out for someone standing at the alarm. The node stays closed to everyone else, and the route never passes through another closed node. This is only shown in the simulator; the boards are unchanged.
 
 ### Interactive Node Removal
 
@@ -667,6 +691,8 @@ Nodes can be dragged away from the building map to simulate unavailable areas.
 - Visualizing unavailable areas using two shades of grey.
 - Double-clicking or dragging nodes back into position.
 - A **Restore All** function to restore the complete map.
+- A removed node blocks the way, just like an alarm: during an alarm no route passes through it, and the other nodes find the fastest way around it. It does not raise an alarm itself, shows no red rings and does not close its stairwell. Without any alarm it changes nothing.
+- A node with a connected board can also be removed: the board shows yellow (command `u`) until the node is put back (`v`). Other boards do not know that a node is missing, so their expected lamps are still calculated as if the node were there.
 
 ### 3D Visualization
 

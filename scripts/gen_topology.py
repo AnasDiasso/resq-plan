@@ -8,6 +8,7 @@ import sys
 
 MAX_NODES = 32
 LAMPS = {"LEFT": 0, "RIGHT": 1}
+KINDS = {"stair": 0, "hall": 1, "door": 2, "room": 3}   # samma ordning som NodeKind i src/lamp_rule.h
 
 
 def generate(project_dir):
@@ -35,6 +36,15 @@ def generate(project_dir):
     for n in exits:
         if n.get("exit_lamp") not in LAMPS:
             return False, f"Nod {n['id']}: exit_lamp måste vara LEFT eller RIGHT."
+
+    for n in nodes:
+        if n.get("kind", "room") not in KINDS:
+            return False, f"Nod {n['id']}: kind måste vara {', '.join(KINDS)}."
+        p = n.get("partner")
+        if p is not None:
+            q = next((m for m in nodes if m.get("id") == p), None)
+            if q is None or q.get("partner") != n["id"]:
+                return False, f"Nod {n['id']}: partner {p} måste finnas och ha partner {n['id']}."
 
     seen = set()
     for e in edges:
@@ -87,6 +97,13 @@ def generate(project_dir):
                  ", ".join(str(LAMPS.get(x.get("exit_lamp", "RIGHT"))) for x in nodes) + " };")
     lines.append("// Zon: larm i nod k stänger alla noder i TOPO_ZONE_MASK[k] (bit = nodindex).")
     lines.append("static const uint32_t TOPO_ZONE_MASK[TOPO_N] = { " + ", ".join(f"0x{m:08X}u" for m in zmask) + " };")
+    lines.append("// Nodtyp (0 stair, 1 hall, 2 door, 3 room) och partner (index, -1 = ingen) för lampregeln i src/lamp_rule.cpp.")
+    lines.append("static const uint8_t  TOPO_KIND[TOPO_N]      = { " + ", ".join(str(KINDS[x.get("kind", "room")]) for x in nodes) + " };")
+    lines.append("static const int8_t   TOPO_PARTNER[TOPO_N]   = { " + ", ".join(str(index[x["partner"]] if x.get("partner") is not None else -1) for x in nodes) + " };")
+    lines.append("// Våning och plats i kartbilden (pixlar), för att räkna pilens riktning som simulatorn gör.")
+    lines.append("static const uint8_t  TOPO_FLOOR[TOPO_N]     = { " + ", ".join(str(int(x.get("floor", 1))) for x in nodes) + " };")
+    lines.append("static const int16_t  TOPO_X[TOPO_N]         = { " + ", ".join(str(int(x.get("x", 0))) for x in nodes) + " };")
+    lines.append("static const int16_t  TOPO_Y[TOPO_N]         = { " + ", ".join(str(int(x.get("y", 0))) for x in nodes) + " };")
     lines.append("static const uint8_t  TOPO_E_FROM[TOPO_E]    = { " + ", ".join(str(index[e["from"]]) for e in edges) + " };")
     lines.append("static const uint8_t  TOPO_E_TO[TOPO_E]      = { " + ", ".join(str(index[e["to"]]) for e in edges) + " };")
     lines.append("static const uint16_t TOPO_E_DM[TOPO_E]      = { " + ", ".join(str(dm(e["m"])) for e in edges) + " };")

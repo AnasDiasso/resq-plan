@@ -1,5 +1,5 @@
 {
- "_info": "Källa för kartan. Avstånd (m) är UPPSKATTADE ur kartbilden, ersätt med riktiga mått. lamp = vilken pil på noden 'from' som pekar mot 'to' (LEFT = vänstra pilen = grön, RIGHT = högra pilen = gul); lamporna sätts av tools/extract_lamps.py ur kartbilden. exit_m > 0 markerar utgång (exit_dir bara för bilder). zone (valfritt): larm i en nod stänger alla noder i samma zon.",
+ "_info": "Källa för kartan. Avstånd (m) är UPPSKATTADE ur kartbilden, ersätt med riktiga mått. lamp = vilken pil på noden 'from' som pekar mot 'to' (LEFT = vänstra pilen = grön, RIGHT = högra pilen = gul); lamporna sätts av tools/extract_lamps.py ur kartbilden. exit_m > 0 markerar utgång (exit_dir bara för bilder). zone (valfritt): larm i en nod stänger alla noder i samma zon. kind: stair, hall, door eller room (styr vilken lampa som lyser). partner: noden på andra sidan dörren för paren 15/17 och 16/18.",
  "nodes": [
   {
    "id": 1,
@@ -129,6 +129,7 @@
    "id": 15,
    "name": "Korridor/rum plan 3 – rum söder 2 (B9)",
    "kind": "room",
+   "partner": 17,
    "floor": 3,
    "x": 678,
    "y": 1240
@@ -137,6 +138,7 @@
    "id": 16,
    "name": "Korridor/rum plan 3 – rum söder 3 (B10)",
    "kind": "room",
+   "partner": 18,
    "floor": 3,
    "x": 888,
    "y": 1240
@@ -145,6 +147,7 @@
    "id": 17,
    "name": "Korridor/rum plan 3 – rum söder 2, andra sidan dörren (B9b)",
    "kind": "room",
+   "partner": 15,
    "floor": 3,
    "x": 730,
    "y": 1240
@@ -153,6 +156,7 @@
    "id": 18,
    "name": "Korridor/rum plan 3 – rum söder 3, andra sidan dörren (B10b)",
    "kind": "room",
+   "partner": 16,
    "floor": 3,
    "x": 940,
    "y": 1240
@@ -239,9 +243,9 @@
   },
   {
    "from": 17,
-   "to": 15,
-   "m": 2.6,
-   "lamp": "LEFT"
+   "to": 16,
+   "m": 7.9,
+   "lamp": "RIGHT"
   },
   {
    "from": 17,
@@ -263,8 +267,8 @@
   },
   {
    "from": 18,
-   "to": 12,
-   "m": 10.5,
+   "to": 13,
+   "m": 12.9,
    "lamp": "RIGHT"
   },
   {
@@ -338,6 +342,48 @@
    "to": 11,
    "m": 13.3,
    "lamp": "LEFT"
+  },
+  {
+   "from": 16,
+   "to": 17,
+   "m": 7.9,
+   "lamp": "LEFT"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "m": 2.6,
+   "lamp": "LEFT"
+  },
+  {
+   "from": 15,
+   "to": 9,
+   "m": 11.9,
+   "lamp": "LEFT"
+  },
+  {
+   "from": 13,
+   "to": 18,
+   "m": 12.9,
+   "lamp": "RIGHT"
+  },
+  {
+   "from": 8,
+   "to": 14,
+   "m": 11.2,
+   "lamp": "RIGHT"
+  },
+  {
+   "from": 9,
+   "to": 15,
+   "m": 11.9,
+   "lamp": "RIGHT"
+  },
+  {
+   "from": 11,
+   "to": 17,
+   "m": 11.0,
+   "lamp": "RIGHT"
   }
  ]
 }
