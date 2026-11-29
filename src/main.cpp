@@ -26,4 +26,11 @@ void setup() {
 
 void loop() {
     node.update();                  // läser också mmWave-sensorn
+
+    bool beam1Blocked = false /* läs sensor 1 fotoresistor */;
+    bool beam2Blocked = false /* läs sensor 2 fotoresistor */;
+
+    node.updatePassageSensors(beam1Blocked, beam2Blocked);
+
+    node.update();
 }

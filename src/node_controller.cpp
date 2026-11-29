@@ -41,7 +41,6 @@ static const char *signalName(LedSignal s) {
 
 void NodeController::begin(uint8_t nodeId) {
     ledGuidance.begin();
-    mmwave_setup();
     pinMode(PIN_BUTTON, INPUT_PULLUP);
     Serial.println();
     Serial.println("Evakueringsnod startad!");
@@ -380,10 +379,6 @@ void NodeController::handleChar(char c) {
 void NodeController::update() {
     uint32_t now = millis();
 
-    // Närvarodetektering: läs mmWave-sensorn och spara om någon rört sig nyligen
-    mmwave_update();
-    recentMotion = mmwave_present();
-
     // Knappen (debounce)
     bool raw = digitalRead(PIN_BUTTON);
     if (raw != lastRaw) {
@@ -417,6 +412,35 @@ void NodeController::setMode(NodeMode newMode) {
 
 NodeMode NodeController::getMode() const {
     return currentMode;
+}
+
+void NodeController::updatePassageSensors(
+    bool beam1Blocked,
+    bool beam2Blocked)
+{
+    peopleCounter.update(
+        beam1Blocked,
+        beam2Blocked,
+        millis()
+    );
+}
+
+PassageCountData NodeController::getPassageCountData() const{
+    PassageCountData data{};
+
+    // Koppla räkningsinformationen till rätt nod
+    if (selfIdx >= 0) {
+        data.nodeId = TOPO_ID[selfIdx];
+    }
+
+    // Hämta information från PeopleCounter
+    data.totalEntered = peopleCounter.getTotalEntered();
+    data.totalExited = peopleCounter.getTotalExited();
+
+    data.currentOccupancy =
+        peopleCounter.getCurrentOccupancy();
+
+    return data;
 }
 
 const char* NodeController::modeToString(NodeMode mode) const {

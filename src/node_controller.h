@@ -4,6 +4,7 @@
 #include "radio.h"
 #include "topology.h"
 #include "mmwave_presence.h"
+#include "people_counter.h"
 
 enum class NodeMode {
     STARTUP,
@@ -11,6 +12,13 @@ enum class NodeMode {
     ALARM,
     EVACUATION,
     ERROR
+};
+
+struct PassageCountData {
+    uint8_t nodeId = 0;
+    uint32_t totalEntered = 0;
+    uint32_t totalExited = 0;
+    int32_t currentOccupancy = 0;
 };
 
 class NodeController {
@@ -29,6 +37,11 @@ public:
     bool hasRecentMotion() const {
         return recentMotion;
     }
+
+    // Uppdaterar personräknaren med sensorvärden
+void updatePassageSensors(bool beam1Blocked, bool beam2Blocked);
+// Hämtar aktuell personräkningsdata
+PassageCountData getPassageCountData() const;
 
 private:
     NodeMode currentMode = NodeMode::STARTUP;
@@ -63,6 +76,9 @@ private:
 
     // Närvarodetektering
     bool recentMotion = false;
+
+    // Personräkning för nodens passage
+    PeopleCounter peopleCounter;
 
     void setAlarm(int idx, bool on, uint32_t now);
     void applyRoute();
