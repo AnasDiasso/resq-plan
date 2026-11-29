@@ -3,7 +3,6 @@
 #include "led_guidance.h"
 #include "route.h"
 #include "topology.h"
-//Sally här 
 
 // Knapp: GPIO4 -> knapp -> GND (intern pull-up, trycket ger LOW) 
 static const uint8_t PIN_BUTTON = 4;
@@ -62,7 +61,6 @@ void NodeController::begin(uint8_t nodeId) {
     setMode(NodeMode::NORMAL);
 
     Serial.println();
-    Serial.println("=== TESTKOMMANDON, SALLY HÄR ===");
     Serial.println("=== TESTMENY ===");
     Serial.println("0 - STARTUP");
     Serial.println("1 - NORMAL");
@@ -382,11 +380,8 @@ void NodeController::handleChar(char c) {
 void NodeController::update() {
     uint32_t now = millis();
 
-    //Närvarodetektering
-    // Uppdatera mmWave-sensorn
+    // Närvarodetektering: läs mmWave-sensorn och spara om någon rört sig nyligen
     mmwave_update();
-
-    // Hämta aktuell rörelsestatus
     recentMotion = mmwave_present();
 
     // Knappen (debounce)

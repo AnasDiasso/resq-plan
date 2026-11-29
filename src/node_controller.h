@@ -61,7 +61,6 @@ private:
     bool     capHasDigit = false;
     uint32_t capLastMs = 0;
 
-    
     // Närvarodetektering
     bool recentMotion = false;
 
@@ -75,6 +74,4 @@ private:
     void finishCapture();
     void printStatus();
     void handleChar(char c);
-
-
 };
