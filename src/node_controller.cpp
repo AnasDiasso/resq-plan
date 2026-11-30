@@ -48,12 +48,15 @@ void NodeController::begin(uint8_t nodeId) {
     pinMode(PIN_BUTTON, INPUT_PULLUP);
     Serial.println();
     Serial.println("Evakueringsnod startad!");
+    initDone = false;
+    setMode(NodeMode::STARTUP);                 // NORMAL (eller EVACUATION/ERROR) sätts av updateState() när uppstarten är klar
 
     selfIdx = topoIndexOfId(nodeId);
     if (selfIdx < 0) {
         Serial.print("VARNING: NODE_ID ");
         Serial.print((int)nodeId);
         Serial.println(" finns inte i topology.json. Pilarna fungerar inte.");
+        reportError(NodeFault::UNKNOWN_NODE_ID);
     } else {
         Serial.print("Jag ar nod ");
         Serial.println((int)nodeId);
@@ -61,10 +64,10 @@ void NodeController::begin(uint8_t nodeId) {
     if (!radio) Serial.println("OBS: ingen radio, bara lokal simulering");
     evt("HELLO", nodeId);
 
-    setMode(NodeMode::NORMAL);
-
     Serial.println();
     Serial.println("=== TESTMENY ===");
+    Serial.println("Tillstandet styrs automatiskt av larm och fel. 0-4 tvingar fram ett");
+    Serial.println("tillstand tillfalligt, tills nasta handelse (larm, avstangning, fel) andrar det.");
     Serial.println("0 - STARTUP");
     Serial.println("1 - NORMAL");
     Serial.println("2 - ALARM");
@@ -169,6 +172,8 @@ void NodeController::printStatus() {
     }
     if (!any) Serial.print(" inga");
     Serial.println();
+    Serial.print("Tillstand: ");
+    Serial.println(modeToString(currentMode));
 }
 
 // ---- Eget larm ------------------------------------------------------------
@@ -189,8 +194,10 @@ void NodeController::onButtonPressed() {
         lastAnnounce = now;
         Serial.println("Knapp tryckt: larmar");
         evt("ALARM_ON", TOPO_ID[selfIdx], "own");
+        if (!hasError()) setMode(NodeMode::ALARM);         // kort tillstånd medan noden själv initierar larmet
         applyRoute();                                       // X tänds direkt
         if (radio) radio->sendAlert(TOPO_ID[selfIdx]);
+        updateState();                                      // larmet är skickat: EVACUATION
     } else if (own == Own::ALARMING) {
         own = Own::CANCELING;                               // samma knapp igen: stäng av larmet
         cancelToggles = 0;
@@ -210,6 +217,7 @@ void NodeController::updateOwn(uint32_t now) {
             Serial.println("5 minuter har gatt, eget larm slut");
             evt("ALARM_OFF", TOPO_ID[selfIdx], "expire");
             applyRoute();
+            updateState();
         } else if (timeReached(now, lastAnnounce + REANNOUNCE_MS)) {
             lastAnnounce = now;                             // ny signal så att alla noder säkert får larmet
             if (radio) radio->sendAlert(TOPO_ID[selfIdx]);
@@ -229,6 +237,7 @@ void NodeController::updateOwn(uint32_t now) {
                 Serial.println("Avstangning klar");
                 evt("ALARM_OFF", TOPO_ID[selfIdx], "own");
                 applyRoute();
+                updateState();
             }
         }
     }
@@ -254,6 +263,7 @@ void NodeController::handleRadio(uint32_t now) {
                 Serial.println((int)m.sender);
                 evt("ALARM_ON", m.sender, "radio");
                 applyRoute();
+                updateState();                              // larm från annan nod: direkt EVACUATION
             }
         } else if (m.command == CMD_CANCEL) {
             if (active) {
@@ -262,6 +272,7 @@ void NodeController::handleRadio(uint32_t now) {
                 Serial.println((int)m.sender);
                 evt("ALARM_OFF", m.sender, "radio");
                 applyRoute();
+                updateState();
             }
         }
     }
@@ -280,6 +291,7 @@ void NodeController::expireAlarms(uint32_t now) {
     if (changed) {
         Serial.println("Ett larm har gatt ut (5 min)");
         applyRoute();
+        updateState();
     }
 }
 
@@ -309,6 +321,7 @@ void NodeController::finishCapture() {
         Serial.println((unsigned long)value);
         evt("ALARM_ON", (int)value, "sim");
         applyRoute();
+        updateState();
     } else if (cmd == 'd') {
         if (idx == selfIdx && own != Own::NONE) {
             Serial.println("Eget larm stangs av med knappen (b), inte med d");
@@ -319,6 +332,7 @@ void NodeController::finishCapture() {
         Serial.println((unsigned long)value);
         evt("ALARM_OFF", (int)value, "sim");
         applyRoute();
+        updateState();
     } else if (cmd == 'n') {
         selfIdx = idx;
         own = Own::NONE;
@@ -326,6 +340,7 @@ void NodeController::finishCapture() {
         Serial.println((unsigned long)value);
         evt("HELLO", (int)value);
         applyRoute();
+        clearError(NodeFault::UNKNOWN_NODE_ID);     // giltigt ID nu, anropar också updateState()
     }
 }
 
@@ -346,6 +361,7 @@ void NodeController::handleChar(char c) {
     }
 
     switch (c) {
+        // Tillfällig överstyrning (test): gäller tills nästa händelse anropar updateState()
         case '0': setMode(NodeMode::STARTUP); break;
         case '1': setMode(NodeMode::NORMAL); break;
         case '2': setMode(NodeMode::ALARM); break;
@@ -373,6 +389,7 @@ void NodeController::handleChar(char c) {
             Serial.println("Alla larm rensade (lokalt)");
             if (selfIdx >= 0) evt("CLEAR", TOPO_ID[selfIdx]);
             applyRoute();
+            updateState();
             break;
         case 'b':
             onButtonPressed();
@@ -400,6 +417,11 @@ void NodeController::handleChar(char c) {
 
 void NodeController::update() {
     uint32_t now = millis();
+
+    if (!initDone) {                                        // första varvet efter begin(): uppstarten är klar
+        initDone = true;
+        updateState();
+    }
 
     // Närvarodetektering: läs mmWave-sensorn och spara om någon rört sig nyligen
     mmwave_update();
@@ -431,9 +453,51 @@ void NodeController::update() {
 
 void NodeController::setMode(NodeMode newMode) {
     currentMode = newMode;
+    modeCount[(int)newMode]++;
 
     Serial.print("Nodens tillstand: ");
     Serial.println(modeToString(currentMode));
+}
+
+// Central tillståndsmaskin. Prioritet: ERROR > STARTUP (innan uppstarten är klar) > EVACUATION > NORMAL.
+// ALARM sätts bara kort i onButtonPressed() medan noden själv skickar sitt larm.
+// Anropas bara vid händelser, så en manuell överstyrning (0-4) gäller tills nästa händelse.
+void NodeController::updateState() {
+    NodeMode want;
+    if (errorMask != 0)      want = NodeMode::ERROR;
+    else if (!initDone)      want = NodeMode::STARTUP;
+    else if (alarmMask != 0) want = NodeMode::EVACUATION;   // minst ett aktivt larm, eget eller från andra
+    else                     want = NodeMode::NORMAL;
+    if (want != currentMode) setMode(want);
+}
+
+static const char *faultName(NodeFault f) {
+    switch (f) {
+        case NodeFault::UNKNOWN_NODE_ID: return "UNKNOWN_NODE_ID";
+        case NodeFault::RADIO:           return "RADIO";
+        case NodeFault::MMWAVE:          return "MMWAVE";
+        default:                         return "OKAND";
+    }
+}
+
+void NodeController::reportError(NodeFault fault) {
+    uint32_t bit = 1UL << (int)fault;
+    if (!(errorMask & bit)) {
+        errorMask |= bit;
+        Serial.print("Tekniskt fel: ");
+        Serial.println(faultName(fault));
+    }
+    updateState();
+}
+
+void NodeController::clearError(NodeFault fault) {
+    uint32_t bit = 1UL << (int)fault;
+    if (errorMask & bit) {
+        errorMask &= ~bit;
+        Serial.print("Tekniskt fel aterstallt: ");
+        Serial.println(faultName(fault));
+    }
+    updateState();
 }
 
 NodeMode NodeController::getMode() const {

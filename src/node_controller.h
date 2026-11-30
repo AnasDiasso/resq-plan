@@ -13,6 +13,13 @@ enum class NodeMode {
     ERROR
 };
 
+// Tekniska fel som andra moduler kan rapportera till NodeController (en bit per fel i errorMask).
+enum class NodeFault : uint8_t {
+    UNKNOWN_NODE_ID = 0,    // nodens ID saknas i topology.json (selfIdx < 0)
+    RADIO           = 1,    // reserverad: t.ex. sändning via ESP-NOW misslyckas (inte inkopplad än)
+    MMWAVE          = 2,    // reserverad: mmWave-sensorn slutar svara (inte inkopplad än)
+};
+
 class NodeController {
 public:
     void setRadio(IRadio *r) { radio = r; }     // utan radio fungerar noden lokalt (simulering via Serial)
@@ -21,6 +28,12 @@ public:
     void setMode(NodeMode newMode);
     NodeMode getMode() const;
     const char* modeToString(NodeMode mode) const;
+    uint32_t modeEntries(NodeMode mode) const { return modeCount[(int)mode]; }   // antal gånger noden gått in i tillståndet
+
+    // Tekniska fel: ERROR har högst prioritet. När sista felet återställs blir det EVACUATION eller NORMAL.
+    void reportError(NodeFault fault);
+    void clearError(NodeFault fault);
+    bool hasError() const { return errorMask != 0; }
 
     void onButtonPressed();                      // larma eller stäng av eget larm (public för test)
     LedSignal signal() const { return ledGuidance.current(); }
@@ -32,6 +45,9 @@ public:
 
 private:
     NodeMode currentMode = NodeMode::STARTUP;
+    uint32_t modeCount[5] = {0};        // en räknare per NodeMode (för test och felsökning)
+    bool     initDone = false;          // sätts vid första update() efter begin()
+    uint32_t errorMask = 0;             // bit = (int)NodeFault
     LedGuidance ledGuidance;
     IRadio *radio = nullptr;
 
@@ -66,6 +82,7 @@ private:
     bool recentMotion = false;
 
     void setAlarm(int idx, bool on, uint32_t now);
+    void updateState();                 // räknar fram tillståndet ur fel, larm och uppstart
     void applyRoute();
     void show(LedSignal sig);
     void printHello();
