@@ -6,10 +6,12 @@ resQ-simulator: en karta i webbläsaren som visar vad som händer mellan noderna
   python3 sim/server.py --port COM3              koppla ett riktigt kort (USB) till kartan
   python3 sim/server.py --port COM3 --port COM5  flera kort
   python3 sim/server.py --exec "host_test/node_host 3"   nod som datorprogram (test utan kort)
+  python3 sim/server.py --port auto --echo       visa kortets Serial-text i terminalen (som Serial Monitor)
 
 Öppna sedan http://127.0.0.1:8000. Klicka på en nod för att larma/stänga av den.
 Riktiga kort kopplas via USB (Serial 115200) och ska heta olika NODE_ID. Stäng PlatformIOs Serial Monitor
-först, eftersom bara ett program kan använda porten.
+först, eftersom bara ett program kan använda porten. Med --echo blir terminalen en Serial Monitor i stället:
+kortets rader skrivs ut, och det du skriver (t.ex. s, a9, b) skickas till korten. "8:b" skickar bara till nod 8.
 Kräver bara Python 3.9+. Seriekopplingen kräver också:  pip install pyserial
 """
 
@@ -147,6 +149,7 @@ class Hub:
         self.boards = []
         self.events = deque(maxlen=300)
         self.last_change = 0.0
+        self.echo = False  # --echo: skriv ut kortens Serial-rader i terminalen
 
     # --- hjälp ---
     def changed(self):
@@ -167,6 +170,22 @@ class Hub:
         n = self.topo.nodes.get(i)
         return f"nod {i}" + (f" ({n['name']})" if n else "")
 
+    def console_loop(self):
+        """--echo: rader från terminalen skickas till korten, som i Serial Monitor. "8:b" = bara till nod 8."""
+        for raw in sys.stdin:
+            text = raw.strip()
+            if not text:
+                continue
+            target, sep, cmd = text.partition(":")
+            if sep and target.strip().isdigit():
+                board = self.board_for(int(target))
+                if board is None:
+                    print(f"Inget anslutet kort är nod {target.strip()}", flush=True)
+                else:
+                    board.write(cmd.strip() + "\n")
+            else:
+                self.to_boards(text + "\n")
+
     def board_for(self, node_id):
         for b in self.boards:
             if b.connected and b.node_id == node_id:
@@ -182,9 +201,20 @@ class Hub:
     def on_line(self, board, line):
         if not line:
             return
+        if self.echo:
+            who = (
+                f"nod {board.node_id}"
+                if board.node_id is not None
+                else os.path.basename(board.label.split()[0])
+            )
+            now = time.time()
+            stamp = time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
+            print(f"{stamp} [{who}] {line}", flush=True)
         if not line.startswith("EVT "):
             if line.startswith(("VARNING", "INGEN VAG", "OBS")):
                 self.log(f"{board.label}: {line}", "varning")
+            elif line.startswith(("Nodens tillstand:", "Tekniskt fel")):
+                self.log(f"{board.label}: {line}", "info")
             return
         parts = line.split()
         name = parts[1] if len(parts) > 1 else ""
@@ -544,6 +574,11 @@ def main():
     )
     ap.add_argument("--http", type=int, default=8000, help="webbport (standard 8000)")
     ap.add_argument(
+        "--echo",
+        action="store_true",
+        help="skriv ut kortens Serial-text i terminalen och skicka det du skriver till korten",
+    )
+    ap.add_argument(
         "--host",
         default="127.0.0.1",
         help="adress att lyssna på (standard bara den här datorn)",
@@ -589,7 +624,11 @@ def main():
             print(
                 "Vill du koppla ett riktigt kort? pip install pyserial, och kör sedan med --port <port>"
             )
+    hub.echo = a.echo
     start(hub, a.host, a.http)
+    if a.echo:
+        threading.Thread(target=hub.console_loop, daemon=True).start()
+        print("--echo: kortens text visas här. Skriv t.ex. s, a9 eller b + Enter (8:b = bara nod 8).")
     print(f"Öppna http://{a.host}:{a.http}   (Ctrl+C avslutar)")
     try:
         while True:
