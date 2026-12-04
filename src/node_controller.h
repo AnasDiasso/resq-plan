@@ -4,6 +4,7 @@
 #include "radio.h"
 #include "topology.h"
 #include "mmwave_presence.h"
+#include "people_counter.h"
 
 enum class NodeMode {
     STARTUP,
@@ -27,6 +28,7 @@ public:
     void update();
     void setMode(NodeMode newMode);
     NodeMode getMode() const;
+
     const char* modeToString(NodeMode mode) const;
     uint32_t modeEntries(NodeMode mode) const { return modeCount[(int)mode]; }   // antal gånger noden gått in i tillståndet
 
@@ -49,6 +51,8 @@ private:
     bool     initDone = false;          // sätts vid första update() efter begin()
     uint32_t errorMask = 0;             // bit = (int)NodeFault
     LedGuidance ledGuidance;
+    PeopleCounter* peopleCounter = nullptr;
+    int32_t lastPrintedOccupancy = -1;
     IRadio *radio = nullptr;
 
     // Utrymningsvägar

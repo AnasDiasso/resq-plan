@@ -427,6 +427,17 @@ void NodeController::update() {
     mmwave_update();
     recentMotion = mmwave_present();
 
+    if (peopleCounter != nullptr) {
+    int32_t occupancy = peopleCounter->getCurrentOccupancy();
+
+    if (occupancy != lastPrintedOccupancy) {
+        Serial.print("Antal personer: ");
+        Serial.println(occupancy);
+
+        lastPrintedOccupancy = occupancy;
+    }
+}
+
     // Knappen (debounce)
     bool raw = digitalRead(PIN_BUTTON);
     if (raw != lastRaw) {
