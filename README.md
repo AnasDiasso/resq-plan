@@ -175,6 +175,4 @@ Anas Diasso ([GitHub](https://github.com/AnasDiasso))
  Kelly Li ([GitHub](https://github.com/kellywy)) 
  Martin Vasilevski ([GitHub](https://github.com/MartinVasilevski)) 
  Sally Shir Ali ([GitHub](https://github.com/Sally-zsa)) 
- Said Mousa Isman
-
-
+ Said Mousa Isman - [GitHub profile](https://github.com/Said992)
